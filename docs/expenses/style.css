@@ -205,3 +205,11 @@ input[type=date]{padding-left:6px;padding-right:6px}
 .groups-heading h1{white-space:nowrap}
 .groups-total{font-size:14px;font-weight:550;font-variant-numeric:tabular-nums;line-height:1.5}
 .page-heading>#new-group{flex-shrink:0}
+
+
+/* Separate action buttons keep the group itself easy to open. */
+.group-entry{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.group-entry:last-child{border-bottom:0}.group-entry .group-row{flex:1;min-width:0}
+.group-send{align-self:center;flex-shrink:0;padding:10px 12px;margin:8px 12px 8px 0;border:1px solid #9aadb9;border-radius:7px;background:#eaf2f5;color:#194359;font-size:14px;font-weight:600;min-height:44px}
+.group-send:disabled{font-size:12px;color:var(--muted);background:var(--surface)}
+@media(max-width:420px){.group-send{margin-right:8px;padding:9px 8px}.group-entry .group-row{padding:12px 10px}.group-entry .group-line{flex-wrap:wrap}.group-entry .group-total{max-width:100%}}

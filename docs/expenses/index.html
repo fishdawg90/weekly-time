@@ -8,7 +8,7 @@
 <title>Expenses</title>
 <link rel="manifest" href="./manifest.webmanifest?identity=1">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./style.css?v=19">
+<link rel="stylesheet" href="./style.css?v=22">
 </head>
 <body>
 <header><a class="brand" href="./">Expenses</a><div class="head-actions"><span id="connection" class="small muted" role="status" hidden></span><span id="save-state" class="small muted" role="status"></span><button id="settings" class="icon" aria-label="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="white"/><circle cx="15" cy="17" r="3" fill="white"/></svg></button></div></header>
@@ -106,11 +106,11 @@
 
 <dialog id="pack-dialog">
  <div class="dialog-title"><h2>Export group</h2><button class="icon" data-close aria-label="Close export">×</button></div>
- <p id="pack-summary" class="small"></p><p class="small muted">Share sends one PDF with the summary, receipts and a link to copy Oracle text. Download ZIP keeps everything together, including a full backup.</p>
- <div class="actions"><button id="build-pack" class="btn primary">Build pack</button><button id="share-pack" class="btn" hidden>Share to email ↗</button><a id="download-email-pdf" class="btn" hidden download>Download PDF</a></div><p id="pack-status" role="status" class="small"></p><details class="more-details"><summary>Full backup</summary><a id="download-pack" class="btn" hidden download>Download ZIP</a><p class="small muted">Includes originals, edited scans and data for restoring in Expenses.</p></details>
+ <p id="pack-summary" class="small"></p><p class="small muted">Share ZIP opens your phone’s sharing flow: choose your email app and recipient. The ZIP includes evidence, Oracle text, a copy link and a full backup. The PDF contains attachments only.</p>
+ <div class="actions"><button id="build-pack" class="btn primary">Build pack</button><button id="share-zip" class="btn primary" hidden>Share ZIP to email</button><button id="share-pack" class="btn" hidden>Share receipts PDF</button><a id="download-email-pdf" class="btn" hidden download>Download PDF</a></div><p id="pack-status" role="status" class="small"></p><details class="more-details"><summary>Download ZIP</summary><a id="download-pack" class="btn" hidden download>Download ZIP</a><p class="small muted">Includes originals, edited scans and data for restoring in Expenses.</p></details>
  <details class="more-details"><summary>Oracle tools</summary>
 <p><a id="receipt-bookmark" class="btn" href="./bookmark.html" draggable="true">Oracle receipt expenses</a> <a class="text-btn" href="./bookmark.html" target="_blank" rel="noopener">Install bookmark</a></p>
-<p class="small muted">Drag the Oracle receipt expenses button to your bookmarks bar. Open Oracle’s Receipt-Based Expenses page, click the saved bookmark, then paste and preview your data.</p><label>Expenses for Oracle<textarea id="oracle-text" readonly rows="5"></textarea></label><div class="inline-actions"><button id="copy-oracle" class="text-btn">Copy table</button><a id="oracle-copy-link" class="text-btn" target="_blank" rel="noopener" hidden>Open copy link ↗</a></div><p class="small muted">Standard TSV: Evidence, Date, Receipt Amount, Expense Type, Justification, Receipt Currency. Dates use YYYY-MM-DD; amounts use two decimal places. The ZIP also includes oracle-expenses.json for the receipt bookmarklet.</p></details>
+<p class="small muted">Drag the Oracle receipt expenses button to your bookmarks bar. Open Oracle’s Receipt-Based Expenses page, click the saved bookmark, then paste your data and click Go.</p><label>Expenses for Oracle<textarea id="oracle-text" readonly rows="5"></textarea></label><div class="inline-actions"><button id="copy-oracle" class="text-btn">Copy table</button><a id="oracle-copy-link" class="text-btn" target="_blank" rel="noopener" hidden>Open copy link ↗</a></div><p class="small muted">Standard TSV: Evidence, Date, Receipt Amount, Expense Type, Justification, Receipt Currency. Dates use YYYY-MM-DD; amounts use two decimal places. The ZIP also includes oracle-expenses.json for the receipt bookmarklet.</p></details>
  <details id="mileage-export" class="more-details" hidden><summary>Mileage for Oracle</summary><label>Mileage only<textarea id="mileage-text" readonly rows="5"></textarea></label><button id="copy-mileage" class="text-btn">Copy mileage</button><p class="small muted">Separate from receipt expenses. One row per leg, at £0.25 per mile. Keep this text for the mileage bookmarklet; mileage stays separate from receipt expenses.</p></details>
 </dialog>
 <dialog id="move-dialog">
@@ -128,6 +128,6 @@
  <details class="more-details"><summary>Storage &amp; offline</summary><p id="storage-info" class="small muted"></p><button id="persist" class="text-btn">Protect local storage</button><p class="small muted">Install from your browser's menu. Open once online to prepare offline use.</p><button id="install" class="btn" hidden>Install Expenses</button></details>
  <a class="text-btn settings-link" href="../">Open Weekly Time ↗</a>
 </dialog>
-<script type="module" src="./app.mjs?v=21"></script>
+<script type="module" src="./app.mjs?v=22"></script>
 </body></html>
 

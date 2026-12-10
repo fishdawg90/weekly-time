@@ -1,4 +1,4 @@
-import {bookmarkURL} from './oracle-bookmark.mjs?v=21';
+import {bookmarkURL} from './oracle-bookmark.mjs?v=22';
 import {readCopyLink} from './copy-data.mjs?v=16';
 const $=id=>document.getElementById(id);let data;
 async function copy(kind){const text=data[kind];$('text').value=text;try{await navigator.clipboard.writeText(text);$('status').textContent=(kind==='expenses'?'Expense':'Mileage')+' text copied. Paste it into your Oracle bookmarklet.';}catch{$('status').textContent='Tap Copy '+kind+' to copy, or use the manual text below.';}}

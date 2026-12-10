@@ -1,6 +1,6 @@
-import {bookmarkURL} from './oracle-bookmark.mjs?v=21';
+import {bookmarkURL} from './oracle-bookmark.mjs?v=22';
 import {sharePack} from './share.mjs?v=16';
-import {emailPack} from './email-pack.mjs?v=18';
+import {buildExpensePack,groupPackKey} from './expense-pack.mjs?v=22';
 import {pdfViewer} from './pdf-viewer.mjs?v=3';
 import {inAppBack,backTarget} from './navigation.mjs?v=3';
 import {empty,uid,newItem,active,ready,missing,sums,merge,validate,oracleTSV,oracleJSON,CATEGORIES,CURRENCIES,moveItems,newMileage,mileageAmount,mileageDescription,mileageTSV,routeURL} from './model.mjs?v=18';
@@ -9,6 +9,7 @@ import {zip,report,safeName,blobBase64,dataBlob} from './pack.mjs?v=18';
 import {imageEditor} from './editor.mjs?v=12';
 import {swipeExpense} from './swipe.mjs?v=5';
 const $=id=>document.getElementById(id),el=(t,c,text)=>{const e=document.createElement(t);if(c)e.className=c;if(text!==undefined)e.textContent=text;return e;};
+const preparedPacks=new Map();let prepareQueue=Promise.resolve(),exportGroupId=null,exportRun=0;
 let state,groupId=null,itemId=null,filter='active',renameId=null,groupContext=null,zoom=1,urls=[],viewerURL=null,toastTimer,saveTimer,dirty=false,serial=Promise.resolve(),packURL=null,packFile=null,emailFiles=[],emailMessage='',emailPDFURL=null,installEvent;
 const money=(c,n)=>new Intl.NumberFormat('en-GB',{style:'currency',currency:c}).format(n);
 const amounts=items=>Object.entries(sums(items)).map(([c,n])=>money(c,n)).join(' · ');
@@ -38,7 +39,10 @@ function drawHome(){
   const row=el('button','group-row'),info=el('div','group-info'),line=el('div','group-line'),meta=el('div','group-meta');
   line.append(el('b','',g.name),el('span','group-total',amounts(items)||'—'));
   meta.append(el('span','',items.length+' expense'+(items.length===1?'':'s')),el('span','',g.claimed?'Claimed':isReady?'Ready':items.length?items.length-done+' to complete':''));
-  info.append(line,meta);row.append(info,el('span','group-chevron','›'));row.onclick=()=>showGroup(g.id);target.append(row);
+  info.append(line,meta);row.append(info,el('span','group-chevron','›'));row.onclick=()=>showGroup(g.id);
+  const wrap=el('div','group-entry');wrap.append(row);target.append(wrap);
+  if(isReady&&!g.claimed){const send=el('button','group-send','Preparing…');send.type='button';send.disabled=true;send.setAttribute('aria-label','Email ZIP for '+g.name);wrap.append(send);queuePack(g.id).then(pack=>{if(!send.isConnected)return;send.disabled=false;send.textContent='Email ZIP';send.onclick=()=>quickEmail(g.id,pack);}).catch(()=>{if(!send.isConnected)return;send.disabled=false;send.textContent='Email ZIP';send.onclick=()=>quickEmail(g.id);});}
+
  }
  $('group-count').textContent=shown||'';
  $('all-groups-total').textContent='Total: '+(amounts(active(state))||money('GBP',0));
@@ -134,20 +138,38 @@ $('settings').onclick=action(async()=>{const t=$('trash');t.replaceChildren();fo
 $('persist').onclick=action(async()=>{const ok=await navigator.storage?.persist?.();toast(ok?'Storage protection enabled. Keep backups as well.':'Your browser manages storage protection. Keep a backup of your receipts.');});
 $('backup').onclick=action(async()=>{toast('Preparing backup with all original evidence…');const data=await backupData();download(new Blob([JSON.stringify(data)],{type:'application/json'}),'Expenses-backup-'+new Date().toISOString().slice(0,10)+'.json');});
 $('restore-btn').onclick=()=>$('restore').click();$('restore').onchange=action(async e=>{const f=e.target.files[0];if(!f)return;if(f.size>250*1024*1024)throw Error('Import a backup smaller than 250 MB. Export individual groups instead.');const b=JSON.parse(await f.text());if(b.format!=='weekly-expenses-backup'||b.version!==1||!Array.isArray(b.files))throw Error('Choose a full backup JSON or restore.json extracted from a pack.');validate(b.state);const records=[],ids=new Set();for(const x of b.files){if(!x||typeof x.id!=='string'||typeof x.name!=='string'||ids.has(x.id))throw Error('Invalid backup attachments.');ids.add(x.id);if(!await file(x.id))records.push({id:x.id,name:x.name,original:dataBlob(x.original),edited:x.edited?dataBlob(x.edited):undefined});}for(const i of b.state.items)for(const id of i.attachments)if(!ids.has(id))throw Error('Backup is missing an attachment.');const before=state.items.length;state=merge(state,b.state);await persist(records);$('settings-dialog').close();home();toast(`${state.items.length-before} expenses imported. Existing items kept.`);e.target.value='';});
-$('pack-group').onclick=()=>{if(packURL)URL.revokeObjectURL(packURL);if(emailPDFURL)URL.revokeObjectURL(emailPDFURL);emailPDFURL=null;$('download-email-pdf').hidden=true;$('oracle-copy-link').hidden=true;packURL=null;packFile=null;emailFiles=[];emailMessage='';const g=state.groups.find(g=>g.id===groupId),is=itemsFor(groupId);$('pack-summary').textContent=`${g.name} · ${is.length} expense${is.length===1?'':'s'} · ${amounts(is)||'No amounts'} · ${is.filter(ready).length} ready`;const expenses=is.filter(i=>!i.mileage),mileage=is.filter(i=>i.mileage);$('oracle-text').value=expenses.length&&expenses.every(ready)?oracleTSV(is):'';$('mileage-export').hidden=!mileage.length;$('mileage-text').value=mileage.every(ready)?mileageTSV(mileage):'';$('mileage-text').placeholder='Complete and check each mileage leg to enable this text.';$('copy-mileage').disabled=!mileage.length||!mileage.every(ready);$('oracle-text').placeholder='Finish and check all items to enable the Oracle table. You can export the evidence pack at any time.';$('copy-oracle').disabled=!expenses.length||!expenses.every(ready);$('build-pack').hidden=false;$('share-pack').hidden=$('download-pack').hidden=true;$('pack-status').textContent='';dialog('pack-dialog');};
-$('build-pack').onclick=action(async()=>{const b=$('build-pack');b.disabled=true;try{$('pack-status').textContent='Gathering receipts and building your pack…';const g=state.groups.find(g=>g.id===groupId),is=itemsFor(groupId),evidence={},entries=[];for(let n=0;n<is.length;n++){const i=is[n];evidence[i.id]=[];for(let a=0;a<i.attachments.length;a++){const f=await file(i.attachments[a]);if(!f)throw Error('Missing attachment for expense '+(n+1));const prefix=String(n+1).padStart(3,'0')+'-'+(a+1),name=prefix+'-'+safeName(f.name);const path='evidence/'+name;entries.push({name:path,blob:f.original});evidence[i.id].push({path,label:'Original '+(a+1)});if(f.edited){const ep='evidence/'+prefix+'-enhanced.jpg';entries.push({name:ep,blob:f.edited});evidence[i.id].push({path:ep,label:'Enhanced '+(a+1)});}}}const portable=await backupData(is,state.groups.filter(x=>x.id==='inbox'||x.id===groupId));entries.push({name:'summary.html',text:report(g,is,evidence)},{name:'summary.tsv',text:oracleTSV(is)},{name:'oracle.txt',text:is.filter(i=>!i.mileage).every(ready)?oracleTSV(is):'This group is incomplete. Import restore.json into Expenses, complete and check each item, then copy the Oracle table.'},{name:'restore.json',text:JSON.stringify(portable)},{name:'oracle-expenses.json',text:JSON.stringify(oracleJSON(is),null,2)});const mileage=is.filter(i=>i.mileage);if(mileage.length)entries.push({name:'mileage-summary.tsv',text:mileageTSV(mileage)},{name:'oracle-mileage.txt',text:mileage.every(ready)?mileageTSV(mileage):'Complete and check each mileage leg before copying to Oracle.'});const blob=await zip(entries);packFile=new File([blob],safeName(g.name)+'-expenses.zip',{type:'application/zip'});packURL=URL.createObjectURL(blob);$('download-pack').href=packURL;$('download-pack').download=packFile.name;$('download-pack').hidden=false;$('pack-status').textContent='Preparing receipts for email…';try{const email=await emailPack(g,is,file);emailFiles=email.files;emailMessage=email.text;emailPDFURL=URL.createObjectURL(emailFiles[0]);$('download-email-pdf').href=emailPDFURL;$('download-email-pdf').download=emailFiles[0].name;$('download-email-pdf').hidden=false;$('oracle-copy-link').hidden=!email.copyURL;if(email.copyURL)$('oracle-copy-link').href=email.copyURL;}catch(error){$('pack-status').textContent='ZIP ready. Email attachments could not be prepared: '+error.message+' Download the ZIP to keep all files.';return;}$('share-pack').hidden=false;$('share-pack').disabled=typeof navigator.share!=='function';$('share-pack').title=$('share-pack').disabled?'File sharing is available in supported phone browsers.':'';$('pack-status').textContent=`Pack ready · ${(blob.size/1024/1024).toFixed(1)} MB ZIP · one combined PDF for email. ${$('share-pack').disabled?'Download the PDF and attach it to an email.':'Tap Share to email, then choose your email app. One PDF includes the summary, receipts and an Oracle copy link.'} Larger packs may exceed your email’s attachment limit.`;}finally{b.disabled=false;}});
-$('share-pack').onclick=async()=>{
- const button=$('share-pack');if(button.disabled)return;button.disabled=true;
- try{
-  const result=await sharePack(emailFiles,undefined,emailMessage);
-  if(result==='download'){
-   $('download-pack').hidden=false;
-   $('pack-status').textContent='This browser could not open sharing. Try opening Expenses directly in Chrome, or download the PDF and attach it in your email app. Your receipts remain saved.';
-   $('download-email-pdf').focus();
-  }else if(result==='shared')$('pack-status').textContent='Attachments handed to your email or sharing app. Choose a recipient and send there.';
-  else if(result==='missing')$('pack-status').textContent='Build the pack first, then tap Share to email.';
- }finally{button.disabled=false;}
-};
+function queuePack(id){
+ const g=state.groups.find(g=>g.id===id),items=itemsFor(id),key=groupPackKey(g,items,state.revision),cached=preparedPacks.get(id);if(cached?.key===key)return cached.promise;
+ const snapshot=structuredClone(state),group=structuredClone(g),list=structuredClone(items);
+ const promise=prepareQueue.catch(()=>{}).then(()=>buildExpensePack(group,list,snapshot,file));prepareQueue=promise;preparedPacks.set(id,{key,promise});
+ promise.catch(()=>{if(preparedPacks.get(id)?.promise===promise)preparedPacks.delete(id);});return promise;
+}
+function resetPack(id){
+ exportGroupId=id;exportRun++;if(packURL)URL.revokeObjectURL(packURL);if(emailPDFURL)URL.revokeObjectURL(emailPDFURL);packURL=emailPDFURL=null;packFile=null;emailFiles=[];emailMessage='';
+ for(const name of ['download-email-pdf','oracle-copy-link','share-pack','share-zip','download-pack'])$(name).hidden=true;
+ const g=state.groups.find(g=>g.id===id),is=itemsFor(id),expenses=is.filter(i=>!i.mileage),mileage=is.filter(i=>i.mileage);
+ $('pack-summary').textContent=`${g.name} · ${is.length} expenses · ${amounts(is)||'No amounts'} · ${is.filter(ready).length} ready`;
+ $('oracle-text').value=expenses.length&&expenses.every(ready)?oracleTSV(is):'';$('copy-oracle').disabled=!$('oracle-text').value;$('oracle-text').placeholder='Complete and check all receipt expenses first.';
+ $('mileage-export').hidden=!mileage.length;$('mileage-text').value=mileage.length&&mileage.every(ready)?mileageTSV(mileage):'';$('copy-mileage').disabled=!$('mileage-text').value;
+ $('build-pack').hidden=false;$('build-pack').disabled=false;$('pack-status').textContent='';dialog('pack-dialog');
+}
+function displayPack(pack){
+ packFile=pack.file;emailFiles=pack.email.files;emailMessage=pack.email.text;packURL=URL.createObjectURL(packFile);$('download-pack').href=packURL;$('download-pack').download=packFile.name;$('download-pack').hidden=false;
+ if(emailFiles.length){emailPDFURL=URL.createObjectURL(emailFiles[0]);$('download-email-pdf').href=emailPDFURL;$('download-email-pdf').download=emailFiles[0].name;$('download-email-pdf').hidden=false;$('share-pack').hidden=false;}
+ $('oracle-copy-link').hidden=!pack.email.copyURL;if(pack.email.copyURL)$('oracle-copy-link').href=pack.email.copyURL;
+ $('share-zip').hidden=false;$('build-pack').hidden=true;$('pack-status').textContent=`ZIP ready · ${(pack.bytes/1024/1024).toFixed(1)} MB. Choose Share ZIP, then your email app and recipient. The PDF contains attachments only; Oracle details and the copy link are in the ZIP and email text.${pack.warning?' '+pack.warning:''}`;
+}
+async function buildPack(){const run=exportRun,id=exportGroupId;$('build-pack').disabled=true;$('pack-status').textContent='Preparing your ZIP and receipt attachments…';try{const pack=await queuePack(id);if(run===exportRun)displayPack(pack);return pack;}catch(e){if(run===exportRun){$('pack-status').textContent='Could not prepare the pack: '+e.message;$('build-pack').disabled=false;}throw e;}}
+$('pack-group').onclick=()=>resetPack(groupId);
+$('build-pack').onclick=action(buildPack);
+async function shareResult(pending){const result=await pending;if(result==='download'){$('pack-status').textContent='File sharing is unavailable here. Download the ZIP, then attach it in your email app and choose the recipient.';$('download-pack').focus();}else if(result==='shared')$('pack-status').textContent='ZIP handed to your sharing app. Choose your email app, enter the recipient and send there.';else if(result==='cancelled')$('pack-status').textContent='Sharing cancelled. Your ZIP is ready to share again.';}
+function quickEmail(id,pack){
+ resetPack(id);
+ if(pack){displayPack(pack);shareResult(sharePack(packFile,undefined,emailMessage)).catch(fail);}
+ else buildPack().catch(()=>{});
+}
+$('share-zip').onclick=()=>shareResult(sharePack(packFile,undefined,emailMessage)).catch(fail);
+$('share-pack').onclick=async()=>{const result=await sharePack(emailFiles,undefined,emailMessage);$('pack-status').textContent=result==='shared'?'Receipts handed to your sharing app. Choose the email recipient there.':result==='cancelled'?'Sharing cancelled.':'Download the PDF and attach it in your email app.';};
 $('copy-oracle').onclick=action(async()=>{try{await navigator.clipboard.writeText($('oracle-text').value);toast('Oracle table copied.');}catch{$('oracle-text').select();toast('Select Copy to copy this table.');}});
 $('copy-mileage').onclick=action(async()=>{try{await navigator.clipboard.writeText($('mileage-text').value);toast('Mileage copied.');}catch{$('mileage-text').select();toast('Select Copy to copy the mileage.');}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('install').hidden=false;});$('install').onclick=action(async()=>{await installEvent?.prompt();$('install').hidden=true;});
