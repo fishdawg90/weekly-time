@@ -1,6 +1,8 @@
 import {bookmarkURL} from './oracle-bookmark.mjs?v=23';
 import {sharePack} from './share.mjs?v=16';
-import {buildExpensePack,groupPackKey} from './expense-pack.mjs?v=22';
+import {emailPack} from './email-pack.mjs?v=22';
+import {preparedEmailCache,unclaimedItems} from './prepared-email.mjs?v=24';
+import {buildExpensePack,groupPackKey} from './expense-pack.mjs?v=24';
 import {pdfViewer} from './pdf-viewer.mjs?v=3';
 import {inAppBack,backTarget} from './navigation.mjs?v=3';
 import {empty,uid,newItem,active,ready,missing,sums,merge,validate,oracleTSV,oracleJSON,CATEGORIES,CURRENCIES,moveItems,newMileage,mileageAmount,mileageDescription,mileageTSV,routeURL} from './model.mjs?v=18';
@@ -17,7 +19,7 @@ const itemsFor=id=>active(state).filter(i=>i.groupId===id).sort((a,b)=>a.created
 const currentItem=()=>state.items.find(i=>i.id===itemId);
 function toast(s,undo){clearTimeout(toastTimer);const t=$('toast');t.replaceChildren(document.createTextNode(s));if(undo){const b=el('button','toast-undo','Undo');b.onclick=action(async()=>{await undo();toast('Expense restored.');});t.append(b);}t.hidden=false;toastTimer=setTimeout(()=>t.hidden=true,undo?9000:4500);}
 function fail(e){console.error(e);toast(e.message||String(e));$('save-state').textContent='Could not save — please export a backup';}
-function persist(files=[]){serial=serial.catch(()=>{}).then(async()=>{await write(state,files);$('save-state').textContent='Saved';setTimeout(()=>{$('save-state').textContent='';},1800);});return serial;}
+function persist(files=[]){if(files.length){const changed=new Set(files.map(f=>f.id));for(const g of state.groups)if(state.items.some(i=>i.groupId===g.id&&i.attachments.some(id=>changed.has(id))))g.evidenceRevision=uid();}serial=serial.catch(()=>{}).then(async()=>{await write(state,files);$('save-state').textContent='Saved';setTimeout(()=>{$('save-state').textContent='';},1800);});return serial;}
 function action(fn){return async e=>{try{await fn(e);}catch(err){fail(err);}};}
 const dialogOrder=[];
 const backNav=inAppBack({hasContent:()=>!!groupId||document.querySelector('dialog[open]'),onError:fail,back:async()=>{
@@ -41,11 +43,17 @@ function drawHome(){
   meta.append(el('span','',items.length+' expense'+(items.length===1?'':'s')),el('span','',g.claimed?'Claimed':isReady?'Ready':items.length?items.length-done+' to complete':''));
   info.append(line,meta);row.append(info,el('span','group-chevron','›'));row.onclick=()=>showGroup(g.id);
   const wrap=el('div','group-entry');wrap.append(row);target.append(wrap);
-  if(isReady&&!g.claimed){const send=el('button','group-send','Preparing…');send.type='button';send.disabled=true;send.setAttribute('aria-label','Email ZIP for '+g.name);wrap.append(send);queuePack(g.id).then(pack=>{if(!send.isConnected)return;send.disabled=false;send.textContent='Email ZIP';send.onclick=()=>quickEmail(g.id,pack);}).catch(()=>{if(!send.isConnected)return;send.disabled=false;send.textContent='Email ZIP';send.onclick=()=>quickEmail(g.id);});}
+  if(isReady&&!g.claimed){
+   const actions=el('div','group-quick-actions'),send=el('button','group-send','Share PDF');send.type='button';send.setAttribute('aria-label','Share PDF for '+g.name);actions.append(send);wrap.append(actions);
+   const use=email=>{if(!send.isConnected)return;send.disabled=false;send.textContent=email.files.length?'Share PDF':'Share details';send.onclick=()=>quickPDF(g.id,email);};
+   const cached=emailCache.peek(g,items);if(cached)use(cached);else{send.disabled=true;send.textContent='Preparing PDF…';emailCache.get(structuredClone(g),structuredClone(items)).then(use).catch(()=>{if(!send.isConnected)return;send.disabled=false;send.textContent='Retry PDF';send.onclick=()=>{send.disabled=true;send.textContent='Preparing PDF…';emailCache.get(structuredClone(g),structuredClone(items)).then(use).catch(e=>{send.disabled=false;send.textContent='Retry PDF';toast(e.message);});};});}
+   if(g.exportOpened){const claim=el('button','group-claim','Mark claimed');claim.type='button';claim.setAttribute('aria-label','Mark '+g.name+' claimed');claim.onclick=action(()=>setClaimed(g.id,true));actions.append(claim);}
+  }
+
 
  }
  $('group-count').textContent=shown||'';
- $('all-groups-total').textContent='Total: '+(amounts(active(state))||money('GBP',0));
+ $('all-groups-total').textContent='Unclaimed: '+(amounts(unclaimedItems(state))||money('GBP',0));
  if(!shown){const box=el('div','empty');box.append(el('h3','',filter==='ready'?'No groups ready':filter==='claimed'?'No claimed groups':'No groups yet'),el('p','',filter==='active'?'Create a group or add an expense.':'Choose another filter to see your groups.'));target.append(box);}
 }
 function drawGroup(){
@@ -131,22 +139,38 @@ $('move-group').onclick=()=>{const is=itemsFor(groupId);$('move-list').replaceCh
 $('move-all').onchange=()=>{$('move-list').querySelectorAll('input').forEach(c=>c.checked=$('move-all').checked);};
 $('move-new').onclick=()=>{$('move-name-label').hidden=!$('move-name-label').hidden;$('move-target').disabled=!$('move-name-label').hidden;if(!$('move-name-label').hidden)$('move-name').focus();};
 $('confirm-move').onclick=action(async()=>{const ids=[...$('move-list').querySelectorAll('input:checked')].map(c=>c.value);if(!ids.length){toast('Select at least one expense.');return;}let target=$('move-target').value;if(!$('move-name-label').hidden){const name=$('move-name').value.trim();if(!name){toast('Enter a name for the new group.');return;}target=uid();state.groups.push({id:target,name,claimed:false,created:Date.now()});}const count=moveItems(state,ids,target);await persist();$('move-dialog').close();showGroup(target);toast(`${count} expense${count===1?'':'s'} moved. Receipt details kept.`);});
-$('claim-group').onclick=action(async()=>{const g=state.groups.find(g=>g.id===groupId);g.claimed=!g.claimed;await persist();redraw();toast(g.claimed?'✓ Claim filed away. A little less admin.':'Group reopened.');});
+async function setClaimed(id,value){const g=state.groups.find(g=>g.id===id);if(value&&(!itemsFor(id).length||!itemsFor(id).every(ready)))throw Error('Complete and review this group before marking it claimed.');g.claimed=value;await persist();redraw();if(value)toast('Marked claimed.',async()=>{g.claimed=false;await persist();redraw();});else toast('Group reopened.');if(exportGroupId===id&&$('pack-dialog').open)$('pack-claim').hidden=true;}
+$('claim-group').onclick=action(()=>setClaimed(groupId,!state.groups.find(g=>g.id===groupId).claimed));
+
 async function backupData(items=state.items,groups=state.groups){await flush();const refs=[...new Set(items.flatMap(i=>i.attachments))],files=[];for(const id of refs){const f=await file(id);if(!f)throw Error('An attachment is missing. Please export other groups and check this expense.');files.push({id:f.id,name:f.name,original:await blobBase64(f.original),edited:f.edited?await blobBase64(f.edited):null});}return {format:'weekly-expenses-backup',version:1,exported:new Date().toISOString(),state:{...state,groups,items},files};}
 function download(blob,name){const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}
 $('settings').onclick=action(async()=>{const t=$('trash');t.replaceChildren();for(const i of state.items.filter(i=>i.deleted)){const row=el('div','trash-row'),b=el('button','text-btn','Restore');row.append(el('span','',i.description||'Receipt without details'),b);b.onclick=action(async()=>{i.deleted=false;await persist();row.remove();redraw();toast('Expense restored.');});t.append(row);}if(!t.children.length)t.append(el('p','small muted','Nothing in deleted items.'));if(navigator.storage?.estimate){const s=await navigator.storage.estimate();$('storage-info').textContent=`About ${((s.usage||0)/1024/1024).toFixed(1)} MB stored on this device.`;}dialog('settings-dialog');});
 $('persist').onclick=action(async()=>{const ok=await navigator.storage?.persist?.();toast(ok?'Storage protection enabled. Keep backups as well.':'Your browser manages storage protection. Keep a backup of your receipts.');});
 $('backup').onclick=action(async()=>{toast('Preparing backup with all original evidence…');const data=await backupData();download(new Blob([JSON.stringify(data)],{type:'application/json'}),'Expenses-backup-'+new Date().toISOString().slice(0,10)+'.json');});
 $('restore-btn').onclick=()=>$('restore').click();$('restore').onchange=action(async e=>{const f=e.target.files[0];if(!f)return;if(f.size>250*1024*1024)throw Error('Import a backup smaller than 250 MB. Export individual groups instead.');const b=JSON.parse(await f.text());if(b.format!=='weekly-expenses-backup'||b.version!==1||!Array.isArray(b.files))throw Error('Choose a full backup JSON or restore.json extracted from a pack.');validate(b.state);const records=[],ids=new Set();for(const x of b.files){if(!x||typeof x.id!=='string'||typeof x.name!=='string'||ids.has(x.id))throw Error('Invalid backup attachments.');ids.add(x.id);if(!await file(x.id))records.push({id:x.id,name:x.name,original:dataBlob(x.original),edited:x.edited?dataBlob(x.edited):undefined});}for(const i of b.state.items)for(const id of i.attachments)if(!ids.has(id))throw Error('Backup is missing an attachment.');const before=state.items.length;state=merge(state,b.state);await persist(records);$('settings-dialog').close();home();toast(`${state.items.length-before} expenses imported. Existing items kept.`);e.target.value='';});
+const emailCache=preparedEmailCache({
+ read:async id=>{const d=await db();return new Promise((resolve,reject)=>{const q=d.transaction('meta').objectStore('meta').get('prepared-email:'+id);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});},
+ save:async(id,value)=>{const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction('meta','readwrite');tx.objectStore('meta').put(value,'prepared-email:'+id);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});},
+ build:(group,items)=>emailPack(group,items,file)
+});
+function noteExport(id){const g=state.groups.find(g=>g.id===id);if(g.exportOpened)return;g.exportOpened=true;persist().then(()=>{if(!groupId)drawHome();}).catch(fail);}
+function quickPDF(id,email){
+ // Call native sharing synchronously from the group-button tap.
+ let pending;if(email.files.length)pending=sharePack(email.files,undefined,email.text);else pending=(async()=>{try{if(!navigator.share)return 'download';await navigator.share({title:'Expenses',text:email.text});return 'shared';}catch(e){return e.name==='AbortError'?'cancelled':'download';}})();
+ noteExport(id);
+ pending.then(result=>{if(result==='download'){resetPack(id);displayEmail(email);$('pack-status').textContent=email.files.length?'File sharing is unavailable in this browser. Download the PDF and attach it in your email app.':'Sharing is unavailable here. Use the Oracle copy link or mileage text below in your email app.';}else if(result==='cancelled')toast('Sharing cancelled. Share PDF is ready to try again.');}).catch(fail);
+}
+function displayEmail(email){emailFiles=email.files;emailMessage=email.text;if(emailFiles.length){emailPDFURL=URL.createObjectURL(emailFiles[0]);$('download-email-pdf').href=emailPDFURL;$('download-email-pdf').download=emailFiles[0].name;$('download-email-pdf').hidden=false;$('share-pack').hidden=false;}$('oracle-copy-link').hidden=!email.copyURL;if(email.copyURL)$('oracle-copy-link').href=email.copyURL;const g=state.groups.find(g=>g.id===exportGroupId);$('pack-claim').hidden=!g||g.claimed||!itemsFor(g.id).every(ready);}
+$('pack-claim').onclick=action(()=>setClaimed(exportGroupId,true));
 function queuePack(id){
- const g=state.groups.find(g=>g.id===id),items=itemsFor(id),key=groupPackKey(g,items,state.revision),cached=preparedPacks.get(id);if(cached?.key===key)return cached.promise;
+ const g=state.groups.find(g=>g.id===id),items=itemsFor(id),key=JSON.stringify([groupPackKey(g,items),g.evidenceRevision||'']),cached=preparedPacks.get(id);if(cached?.key===key)return cached.promise;
  const snapshot=structuredClone(state),group=structuredClone(g),list=structuredClone(items);
  const promise=prepareQueue.catch(()=>{}).then(()=>buildExpensePack(group,list,snapshot,file));prepareQueue=promise;preparedPacks.set(id,{key,promise});
  promise.catch(()=>{if(preparedPacks.get(id)?.promise===promise)preparedPacks.delete(id);});return promise;
 }
 function resetPack(id){
  exportGroupId=id;exportRun++;if(packURL)URL.revokeObjectURL(packURL);if(emailPDFURL)URL.revokeObjectURL(emailPDFURL);packURL=emailPDFURL=null;packFile=null;emailFiles=[];emailMessage='';
- for(const name of ['download-email-pdf','oracle-copy-link','share-pack','share-zip','download-pack'])$(name).hidden=true;
+ for(const name of ['download-email-pdf','oracle-copy-link','share-pack','share-zip','download-pack','pack-claim'])$(name).hidden=true;
  const g=state.groups.find(g=>g.id===id),is=itemsFor(id),expenses=is.filter(i=>!i.mileage),mileage=is.filter(i=>i.mileage);
  $('pack-summary').textContent=`${g.name} · ${is.length} expenses · ${amounts(is)||'No amounts'} · ${is.filter(ready).length} ready`;
  $('oracle-text').value=expenses.length&&expenses.every(ready)?oracleTSV(is):'';$('copy-oracle').disabled=!$('oracle-text').value;$('oracle-text').placeholder='Complete and check all receipt expenses first.';
@@ -154,22 +178,17 @@ function resetPack(id){
  $('build-pack').hidden=false;$('build-pack').disabled=false;$('pack-status').textContent='';dialog('pack-dialog');
 }
 function displayPack(pack){
- packFile=pack.file;emailFiles=pack.email.files;emailMessage=pack.email.text;packURL=URL.createObjectURL(packFile);$('download-pack').href=packURL;$('download-pack').download=packFile.name;$('download-pack').hidden=false;
- if(emailFiles.length){emailPDFURL=URL.createObjectURL(emailFiles[0]);$('download-email-pdf').href=emailPDFURL;$('download-email-pdf').download=emailFiles[0].name;$('download-email-pdf').hidden=false;$('share-pack').hidden=false;}
- $('oracle-copy-link').hidden=!pack.email.copyURL;if(pack.email.copyURL)$('oracle-copy-link').href=pack.email.copyURL;
+ packFile=pack.file;displayEmail(pack.email);packURL=URL.createObjectURL(packFile);$('download-pack').href=packURL;$('download-pack').download=packFile.name;$('download-pack').hidden=false;
  $('share-zip').hidden=false;$('build-pack').hidden=true;$('pack-status').textContent=`ZIP ready · ${(pack.bytes/1024/1024).toFixed(1)} MB. Choose Share ZIP, then your email app and recipient. The PDF contains attachments only; Oracle details and the copy link are in the ZIP and email text.${pack.warning?' '+pack.warning:''}`;
 }
 async function buildPack(){const run=exportRun,id=exportGroupId;$('build-pack').disabled=true;$('pack-status').textContent='Preparing your ZIP and receipt attachments…';try{const pack=await queuePack(id);if(run===exportRun)displayPack(pack);return pack;}catch(e){if(run===exportRun){$('pack-status').textContent='Could not prepare the pack: '+e.message;$('build-pack').disabled=false;}throw e;}}
 $('pack-group').onclick=()=>resetPack(groupId);
 $('build-pack').onclick=action(buildPack);
 async function shareResult(pending){const result=await pending;if(result==='download'){$('pack-status').textContent='File sharing is unavailable here. Download the ZIP, then attach it in your email app and choose the recipient.';$('download-pack').focus();}else if(result==='shared')$('pack-status').textContent='ZIP handed to your sharing app. Choose your email app, enter the recipient and send there.';else if(result==='cancelled')$('pack-status').textContent='Sharing cancelled. Your ZIP is ready to share again.';}
-function quickEmail(id,pack){
- resetPack(id);
- if(pack){displayPack(pack);shareResult(sharePack(packFile,undefined,emailMessage)).catch(fail);}
- else buildPack().catch(()=>{});
-}
-$('share-zip').onclick=()=>shareResult(sharePack(packFile,undefined,emailMessage)).catch(fail);
-$('share-pack').onclick=async()=>{const result=await sharePack(emailFiles,undefined,emailMessage);$('pack-status').textContent=result==='shared'?'Receipts handed to your sharing app. Choose the email recipient there.':result==='cancelled'?'Sharing cancelled.':'Download the PDF and attach it in your email app.';};
+$('share-zip').onclick=()=>{const pending=sharePack(packFile,undefined,emailMessage);noteExport(exportGroupId);shareResult(pending).catch(fail);};
+$('download-pack').onclick=()=>noteExport(exportGroupId);
+$('download-email-pdf').onclick=()=>noteExport(exportGroupId);
+$('share-pack').onclick=async()=>{const pending=sharePack(emailFiles,undefined,emailMessage);noteExport(exportGroupId);const result=await pending;$('pack-status').textContent=result==='shared'?'Receipts handed to your sharing app. Choose the email recipient there.':result==='cancelled'?'Sharing cancelled.':'Download the PDF and attach it in your email app.';};
 $('copy-oracle').onclick=action(async()=>{try{await navigator.clipboard.writeText($('oracle-text').value);toast('Oracle table copied.');}catch{$('oracle-text').select();toast('Select Copy to copy this table.');}});
 $('copy-mileage').onclick=action(async()=>{try{await navigator.clipboard.writeText($('mileage-text').value);toast('Mileage copied.');}catch{$('mileage-text').select();toast('Select Copy to copy the mileage.');}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('install').hidden=false;});$('install').onclick=action(async()=>{await installEvent?.prompt();$('install').hidden=true;});

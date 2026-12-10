@@ -16,4 +16,4 @@ export async function buildExpensePack(group,items,state,getFile,makeEmail=email
  const blob=await zip(entries),file=new File([blob],safeName(group.name)+'-expenses.zip',{type:'application/zip'});
  return {file,email,bytes:blob.size,warning};
 }
-export function groupPackKey(group,items,revision){return JSON.stringify([revision,group,items]);}
+export function groupPackKey(group,items,revision){return JSON.stringify([24,group.id,group.name,group.evidenceRevision||'',items]);}
