@@ -1,4 +1,4 @@
-import {bookmarkURL} from './oracle-bookmark.mjs?v=22';
+import {bookmarkURL} from './oracle-bookmark.mjs?v=23';
 import {sharePack} from './share.mjs?v=16';
 import {buildExpensePack,groupPackKey} from './expense-pack.mjs?v=22';
 import {pdfViewer} from './pdf-viewer.mjs?v=3';
@@ -179,4 +179,4 @@ try{state=await load();connection();home();if(new URL(location.href).searchParam
 
 
 $('receipt-bookmark').href=bookmarkURL;
-$('receipt-bookmark').onclick=e=>{e.preventDefault();toast('Drag this button to your bookmarks bar, then run it on Oracle’s Receipt-Based Expenses page.');};
+$('receipt-bookmark').onclick=e=>{e.preventDefault();toast('Drag this button to your bookmarks bar, then run it on Oracle’s receipt or mileage entry page.');};
