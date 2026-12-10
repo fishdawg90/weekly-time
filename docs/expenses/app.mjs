@@ -1,3 +1,4 @@
+import {bookmarkURL} from './oracle-bookmark.mjs?v=20';
 import {sharePack} from './share.mjs?v=16';
 import {emailPack} from './email-pack.mjs?v=18';
 import {pdfViewer} from './pdf-viewer.mjs?v=3';
@@ -153,3 +154,7 @@ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEven
 window.addEventListener('online',()=>connection());window.addEventListener('offline',()=>connection());function connection(){$('connection').hidden=navigator.onLine;$('connection').textContent=navigator.onLine?'':'Offline';}
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});document.addEventListener('visibilitychange',()=>{if(document.hidden)flush().catch(fail);});
 try{state=await load();connection();home();if(new URL(location.href).searchParams.has('capture'))capture();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).catch(fail);const shared=new URL(location.href).searchParams.get('shared');if(shared){const i=state.items.find(i=>i.id===shared);if(i)await openItem(i.id);history.replaceState({...history.state},'',location.pathname);}const d=await db();const sharedItems=await new Promise((res,rej)=>{const q=d.transaction('meta').objectStore('meta').get('shared-error');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});if(sharedItems)toast('Shared content could not be saved. Please add it directly.');}catch(e){$('groups').replaceChildren(el('div','empty','Local storage is unavailable. Enable browser storage and reload before adding receipts.'));fail(e);}
+
+
+$('receipt-bookmark').href=bookmarkURL;
+$('receipt-bookmark').onclick=e=>{e.preventDefault();toast('Drag this button to your bookmarks bar, then run it on Oracle’s Receipt-Based Expenses page.');};
