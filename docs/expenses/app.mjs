@@ -1,4 +1,4 @@
-import {bookmarkURL} from './oracle-bookmark.mjs?v=20';
+import {bookmarkURL} from './oracle-bookmark.mjs?v=21';
 import {sharePack} from './share.mjs?v=16';
 import {emailPack} from './email-pack.mjs?v=18';
 import {pdfViewer} from './pdf-viewer.mjs?v=3';
